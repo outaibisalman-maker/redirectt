@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <title>Dashboard Admin - Redirection Gateway</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <style>
+        body { background-color: #f8fafc; color: #1e293b; }
+        .navbar { background-color: #fff; border-bottom: 1px solid #e2e8f0; }
+        .stat-card { background: white; padding: 1.5rem; border-radius: 12px; border: 1px solid #e2e8f0; }
+        .stat-value { font-size: 2rem; font-weight: 700; color: #3b82f6; }
+        .table-container { background: white; border-radius: 12px; border: 1px solid #e2e8f0; padding: 1.5rem; margin-top: 1.5rem; }
+        .badge-bot { background-color: #fee2e2; color: #991b1b; }
+        .badge-device { background-color: #e0f2fe; color: #0369a1; }
+        .badge-region { background-color: #f0fdf4; color: #166534; }
+        .text-small { font-size: 0.85rem; }
+        .btn-ban { padding: 0.25rem 0.5rem; font-size: 0.75rem; }
+    </style>
+</head>
+<body>
+    <nav class="navbar navbar-light px-4 mb-4">
+        <span class="navbar-brand mb-0 h1">GateKeeper Admin</span>
+        <div class="ms-auto d-flex gap-2">
+            <form action="{{ url_for('clear_all_logs') }}" method="POST" onsubmit="return confirm('Êtes-vous sûr de vouloir supprimer TOUS les logs et réinitialiser les compteurs ? cette action est irréversible.')">
+                <button type="submit" class="btn btn-outline-danger btn-sm">Réinitialiser Logs</button>
+            </form>
+            <a href="/logout" class="btn btn-danger btn-sm">Déconnexion</a>
+        </div>
+    </nav>
+
+    <div class="container mb-5">
+        <div class="row g-4">
+            <!-- Stats -->
+            <div class="col-md-4">
+                <div class="stat-card">
+                    <p class="text-muted mb-1">Visiteurs réels</p>
+                    <div class="stat-value">{{ stats.total_humans if stats else 0 }}</div>
+                </div>
+            </div>
+            
+            <!-- Branding & Config -->
+            <div class="col-md-8">
+                <div class="stat-card">
+                    <h5 class="mb-3">Configuration & Branding</h5>
+                    {% with messages = get_flashed_messages() %}
+                      {% if messages %}
+                        {% for message in messages %}
+                          <div class="alert alert-info py-1 small">{{ message }}</div>
+                        {% endfor %}
+                      {% endif %}
+                    {% endwith %}
+                    <form method="POST">
+                        <input type="hidden" name="update_settings" value="1">
+                        <div class="mb-2">
+                            <label class="form-label text-small mb-1">URL Destination (Lien 2)</label>
+                            <input type="url" name="destination_url" class="form-control form-control-sm" value="{{ settings.get('destination_url') }}" required>
+                        </div>
+
+                        <button type="submit" class="btn btn-primary btn-sm mt-3 w-100">Enregistrer les changements</button>
+                    </form>
+                </div>
+            </div>
+        </div>
+
+        <!-- Banned IPs -->
+        {% if banned_ips %}
+        <div class="table-container mt-4 border-danger border-opacity-25">
+            <h5 class="mb-3 text-danger">Adresses IP Bannies</h5>
+            <div class="table-responsive">
+                <table class="table table-sm table-hover align-middle">
+                    <thead>
+                        <tr>
+                            <th>IP</th>
+                            <th>Redirection Spécifique</th>
+                            <th>Date</th>
+                            <th>Action</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for ban in banned_ips %}
+                        <tr>
+                            <td class="fw-bold">{{ ban.ip }}</td>
+                            <td><small class="text-muted">{{ ban.target_url }}</small></td>
+                            <td class="text-small">{{ ban.timestamp.strftime('%d/%m %H:%M') }}</td>
+                            <td><a href="{{ url_for('unban_ip', ban_id=ban.id) }}" class="btn btn-outline-success btn-sm btn-ban">Débannir</a></td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+        {% endif %}
+
+        <!-- Human Logs -->
+        <div class="table-container">
+            <h5 class="mb-3">Vrais Visiteurs (Derniers passages)</h5>
+            <div class="table-responsive">
+                <table class="table table-hover align-middle">
+                    <thead class="table-light">
+                        <tr>
+                            <th>Date</th>
+                            <th>IP / Région</th>
+                            <th>Device</th>
+                            <th>Action</th>
+                            <th>User-Agent</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% if human_logs %}
+                            {% for log in human_logs %}
+                            <tr>
+                                <td class="text-nowrap text-small">{{ log.timestamp.strftime('%H:%M:%S') }} <br> <span class="text-muted">{{ log.timestamp.strftime('%d/%m') }}</span></td>
+                                <td>
+                                    <span class="fw-bold">{{ log.ip }}</span> <br>
+                                    <span class="badge badge-region">{{ log.region }}</span>
+                                </td>
+                                <td><span class="badge badge-device">{{ log.device }}</span></td>
+                                <td>
+                                    <button class="btn btn-danger btn-sm btn-ban" onclick="promptBan('{{ log.ip }}')">Bannir</button>
+                                </td>
+                                <td class="text-small text-muted">{{ log.user_agent[:100] }}...</td>
+                            </tr>
+                            {% endfor %}
+                        {% else %}
+                            <tr><td colspan="5" class="text-center text-muted">Aucun visiteur réel pour le moment.</td></tr>
+                        {% endif %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- Bot Logs -->
+        <div class="table-container mt-5">
+            <h5 class="mb-3 text-secondary">Bots & Tentatives bloqués</h5>
+            <div class="table-responsive">
+                <table class="table table-sm table-hover align-middle">
+                    <thead class="table-dark">
+                        <tr>
+                            <th>Date</th>
+                            <th>IP / Région</th>
+                            <th>Device</th>
+                            <th>Trigger</th>
+                            <th>Action</th>
+                            <th>User-Agent</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% if bot_logs %}
+                            {% for log in bot_logs %}
+                            <tr>
+                                <td class="text-nowrap text-small">{{ log.timestamp.strftime('%H:%M:%S') }} <br> <span class="text-muted">{{ log.timestamp.strftime('%d/%m') }}</span></td>
+                                <td>
+                                    <span class="fw-bold">{{ log.ip }}</span> <br>
+                                    <span class="badge badge-region">{{ log.region }}</span>
+                                </td>
+                                <td><span class="badge badge-device">{{ log.device }}</span></td>
+                                <td><span class="badge badge-bot text-uppercase font-monospace" style="font-size: 0.7rem;">{{ log.method_blocked }}</span></td>
+                                <td>
+                                    <button class="btn btn-danger btn-sm btn-ban" onclick="promptBan('{{ log.ip }}')">Bannir</button>
+                                </td>
+                                <td class="text-small text-muted">{{ log.user_agent[:50] }}...</td>
+                            </tr>
+                            {% endfor %}
+                        {% else %}
+                            <tr><td colspan="6" class="text-center text-muted">Aucun bot bloqué.</td></tr>
+                        {% endif %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <!-- Ban Modal -->
+    <script>
+        function promptBan(ip) {
+            let targetUrl = prompt("Entrez l'URL de redirection pour cette IP (laissez vide pour Wikipédia par défaut) :", "https://fr.wikipedia.org");
+            if (targetUrl !== null) {
+                let form = document.createElement('form');
+                form.method = 'POST';
+                form.action = '/admin/ban';
+                
+                let ipInput = document.createElement('input');
+                ipInput.type = 'hidden';
+                ipInput.name = 'ip';
+                ipInput.value = ip;
+                form.appendChild(ipInput);
+                
+                let urlInput = document.createElement('input');
+                urlInput.type = 'hidden';
+                urlInput.name = 'target_url';
+                urlInput.value = targetUrl || 'https://fr.wikipedia.org';
+                form.appendChild(urlInput);
+                
+                document.body.appendChild(form);
+                form.submit();
+            }
+        }
+    </script>
+</body>
+</html>
